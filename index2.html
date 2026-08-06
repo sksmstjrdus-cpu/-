@@ -7,13 +7,23 @@
     <style>
         * { box-sizing: border-box; font-family: 'Pretendard', sans-serif; }
         body { padding: 20px; background-color: #f5f7fa; color: #333; }
-        .container { max-width: 900px; margin: 0 auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); position: relative; }
         h1 { text-align: center; color: #2c3e50; margin-bottom: 25px; }
+        
+        /* 모드 전환 컨트롤 스타일 */
+        .mode-toggle { position: absolute; top: 20px; right: 25px; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: bold; color: #475569; }
+        .switch { position: relative; display: inline-block; width: 44px; height: 24px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #cbd5e1; transition: .3s; border-radius: 24px; }
+        .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; }
+        input:checked + .slider { background-color: #3b82f6; }
+        input:checked + .slider:before { transform: translateX(20px); }
+
         .input-group { margin-bottom: 15px; }
         label { font-weight: bold; display: block; margin-bottom: 5px; color: #34495e; }
         input[type="text"] { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
         .help-text { font-size: 12px; color: #64748b; margin-top: 4px; }
-        button { width: 100%; padding: 12px; background-color: #3b82f6; color: white; border: none; border-radius: 6px; font-weight: bold; font-size: 16px; cursor: pointer; transition: 0.2s; }
+        button { width: 100%; padding: 12px; background-color: #3b82f6; color: white; border: none; border-radius: 6px; font-weight: bold; font-size: 16px; cursor: pointer; transition: 0.2s; margin-top: 10px; }
         button:hover { background-color: #2563eb; }
         
         .blackboard { background-color: #1e293b; color: white; text-align: center; padding: 10px; border-radius: 6px; font-weight: bold; margin: 30px 0 20px 0; letter-spacing: 4px; }
@@ -26,14 +36,26 @@
         .seat:nth-child(6n+2), .seat:nth-child(6n+4) { margin-right: 15px; }
         
         .seat.fixed { border-color: #f59e0b; background-color: #fef3c7; color: #92400e; }
-        .seat.avoid { border-color: #ef4444; }
         .seat.empty { border: 2px dashed #cbd5e1; background: transparent; }
+
+        /* 교사 전용 영역 숨김 처리용 클래스 */
+        .teacher-only { display: block; }
+        body.student-mode .teacher-only { display: none !important; }
     </style>
 </head>
-<body>
+<body class="student-mode"> <!-- 기본값: 학생용 모드 -->
 
 <div class="container">
-    <h1>조건 기반 학생 자리배치 시스템</h1>
+    <!-- 학생용/교사용 전환 스위치 -->
+    <div class="mode-toggle">
+        <span id="modeStatusText">학생용 화면</span>
+        <label class="switch">
+            <input type="checkbox" id="modeSwitch" onchange="toggleMode(this)">
+            <span class="slider"></span>
+        </label>
+    </div>
+
+    <h1>학급 자리배치 시스템</h1>
     
     <div class="input-group">
         <label>1. 전체 학생 명단 (쉼표로 구분)</label>
@@ -46,10 +68,11 @@
         <div class="help-text">등록된 학생들은 1~12번 자리에 우선 배치됩니다.</div>
     </div>
 
-    <div class="input-group">
-        <label>3. 기피 학생 페어 (상하좌우/대각선 인접 금지, 하이픈과 쉼표로 구분)</label>
+    <!-- 기피 학생 입력란: teacher-only 클래스로 제어됨 -->
+    <div class="input-group teacher-only">
+        <label style="color: #d97706;">[교사 전용] 3. 인접 금지 조합 (하이픈과 쉼표로 구분)</label>
         <input type="text" id="avoidPairsInput" value="강백호-서태웅, 윤대협-변덕규">
-        <div class="help-text">예: A-B, C-D (A와 B는 서로 붙지 않도록 배치됩니다)</div>
+        <div class="help-text">예: A-B, C-D (지정된 두 학생은 상하좌우/대각선으로 떨어져 배치됩니다)</div>
     </div>
 
     <button onclick="generateSeating()">자리 배치 생성하기</button>
@@ -59,6 +82,29 @@
 </div>
 
 <script>
+const TEACHER_PASSWORD = "1234"; // 교사 모드 접근 비밀번호
+
+// 모드 전환 토글 함수
+function toggleMode(checkbox) {
+    if (checkbox.checked) {
+        // 교사용 모드로 전환 시 비밀번호 확인
+        const pwd = prompt("교사용 비밀번호를 입력하세요:", "");
+        if (pwd === TEACHER_PASSWORD) {
+            document.body.classList.remove('student-mode');
+            document.getElementById('modeStatusText').textContent = "교사용 화면";
+            document.getElementById('modeStatusText').style.color = "#d97706";
+        } else {
+            alert("비밀번호가 올바르지 않습니다.");
+            checkbox.checked = false;
+        }
+    } else {
+        // 학생용 모드로 전환
+        document.body.classList.add('student-mode');
+        document.getElementById('modeStatusText').textContent = "학생용 화면";
+        document.getElementById('modeStatusText').style.color = "#475569";
+    }
+}
+
 // 메인 자리배치 함수
 function generateSeating() {
     const students = parseInput(document.getElementById('studentsInput').value);
@@ -89,11 +135,11 @@ function generateSeating() {
     }
 
     if (!bestLayout) {
-        alert('제시된 조건(기피 대상 및 앞자리 고정)이 너무 까다로워 배치를 생성할 수 없습니다. 조건을 완화한 후 다시 시도해주세요.');
+        alert('조건이 너무 까다로워 배치를 생성할 수 없습니다. 조건을 일부 수정한 후 다시 시도해주세요.');
         return;
     }
 
-    renderChart(bestLayout, frontStudents, avoidPairs);
+    renderChart(bestLayout, frontStudents);
 }
 
 // 1회 배치 시도 알고리즘
@@ -126,7 +172,7 @@ function tryGenerateLayout(students, frontStudents, avoidPairs, rows, cols) {
                 break;
             }
         }
-        if (!placed) return null; // 배치 실패 시 백트래킹(재시도)
+        if (!placed) return null;
     }
 
     // 3. 나머지 남은 자리에 일반 학생 배치
@@ -148,15 +194,14 @@ function tryGenerateLayout(students, frontStudents, avoidPairs, rows, cols) {
                 break;
             }
         }
-        if (!placed) return null; // 배치 실패
+        if (!placed) return null;
     }
 
     return grid;
 }
 
-// 기피 조건 검증 함수 (상하좌우 및 대각선 8방향 타격 검사)
+// 인접 검증 함수 (8방향 타격 검사)
 function isValidPlacement(grid, student, r, c, avoidPairs, maxR, maxC) {
-    // 8방향 오프셋 (상, 하, 좌, 우, 대각선 4개)
     const dr = [-1, -1, -1, 0, 0, 1, 1, 1];
     const dc = [-1, 0, 1, -1, 1, -1, 0, 1];
 
@@ -167,11 +212,10 @@ function isValidPlacement(grid, student, r, c, avoidPairs, maxR, maxC) {
         if (nr >= 0 && nr < maxR && nc >= 0 && nc < maxC) {
             const neighbor = grid[nr][nc];
             if (neighbor) {
-                // 검사 대상과 주변 학생이 기피 쌍인지 확인
                 for (const pair of avoidPairs) {
                     if ((pair[0] === student && pair[1] === neighbor) || 
                         (pair[1] === student && pair[0] === neighbor)) {
-                        return false; // 기피 학생이 인접해 있으면 배치 불가능
+                        return false;
                     }
                 }
             }
@@ -201,11 +245,9 @@ function shuffle(array) {
 }
 
 // 화면 출력 함수
-function renderChart(grid, frontStudents, avoidPairs) {
+function renderChart(grid, frontStudents) {
     const container = document.getElementById('seatingChart');
     container.innerHTML = '';
-
-    const avoidFlat = avoidPairs.flat();
 
     grid.forEach(row => {
         row.forEach(student => {
@@ -215,10 +257,7 @@ function renderChart(grid, frontStudents, avoidPairs) {
             if (student) {
                 div.textContent = student;
                 if (frontStudents.includes(student)) {
-                    div.classList.add('fixed'); // 앞자리 고정 표시
-                }
-                if (avoidFlat.includes(student)) {
-                    div.classList.add('avoid'); // 기피 조건 대상자 테두리 강조
+                    div.classList.add('fixed');
                 }
             } else {
                 div.textContent = '빈 자 리';
