@@ -1,228 +1,234 @@
-class StudentRecordChecker {
-    constructor() {
-        // 생기부 자주 쓰이는 표현 및 유의어/대체어 사전
-        this.synonymDict = {
-            "우수함": ["돋보임", "뛰어남", "역량이 탁월함", "성취도가 높음"],
-            "성실함": ["꾸준함", "자발적임", "주도적인 태도를 보임", "지속적으로 노력함"],
-            "탐구함": ["파고듦", "깊이 있게 분석함", "비판적으로 고찰함", "주제 의식을 확장함"],
-            "적극적으로": ["주도적으로", "능동적으로", "열정적으로", "솔선수범하여"],
-            "이해함": ["습득함", "파악함", "내면화함", "개념을 명확히 정립함"],
-            "발표함": ["소통함", "논리적으로 전달함", "질의응답을 주도함", "지식을 공유함"],
-            "협력함": ["경청하고 배려함", "팀워크를 발휘함", "공동체 의식을 바탕으로 기여함"]
-        };
-    }
-
-    /** 특수문자 및 불필요한 공백 제거 */
-    cleanText(text) {
-        return text.replace(/[^\w\s가-힣.]/g, '').replace(/\s+/g, ' ').trim();
-    }
-
-    /** 문장 단위 분리 (. 기준) */
-    splitIntoSentences(text) {
-        return text
-            .split(/[.\n]/)
-            .map(s => s.trim())
-            .filter(s => s.length > 5);
-    }
-
-    /** N-gram 토큰 생성 (1-gram 및 2-gram) */
-    _tokenize(text) {
-        const words = text.split(/\s+/).filter(w => w.length > 0);
-        const tokens = [...words];
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>조건 기반 학급 자리배치 시스템</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Pretendard', sans-serif; }
+        body { padding: 20px; background-color: #f5f7fa; color: #333; }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h1 { text-align: center; color: #2c3e50; margin-bottom: 25px; }
+        .input-group { margin-bottom: 15px; }
+        label { font-weight: bold; display: block; margin-bottom: 5px; color: #34495e; }
+        input[type="text"] { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+        .help-text { font-size: 12px; color: #64748b; margin-top: 4px; }
+        button { width: 100%; padding: 12px; background-color: #3b82f6; color: white; border: none; border-radius: 6px; font-weight: bold; font-size: 16px; cursor: pointer; transition: 0.2s; }
+        button:hover { background-color: #2563eb; }
         
-        for (let i = 0; i < words.length - 1; i++) {
-            tokens.push(`${words[i]} ${words[i + 1]}`);
+        .blackboard { background-color: #1e293b; color: white; text-align: center; padding: 10px; border-radius: 6px; font-weight: bold; margin: 30px 0 20px 0; letter-spacing: 4px; }
+        
+        /* 3분열(6열) 그리드 레이아웃 */
+        .seating-chart { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px 12px; }
+        .seat { background: #f8fafc; border: 2px solid #e2e8f0; border-radius: 8px; padding: 15px 5px; text-align: center; font-weight: bold; min-height: 55px; display: flex; align-items: center; justify-content: center; }
+        
+        /* 짝 단위 구분을 위한 간격 설정 (2열, 4열 뒤에 간격 부여) */
+        .seat:nth-child(6n+2), .seat:nth-child(6n+4) { margin-right: 15px; }
+        
+        .seat.fixed { border-color: #f59e0b; background-color: #fef3c7; color: #92400e; }
+        .seat.avoid { border-color: #ef4444; }
+        .seat.empty { border: 2px dashed #cbd5e1; background: transparent; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>조건 기반 학생 자리배치 시스템</h1>
+    
+    <div class="input-group">
+        <label>1. 전체 학생 명단 (쉼표로 구분)</label>
+        <input type="text" id="studentsInput" value="강백호,서태웅,채치수,송태섭,정대만,권준호,채소연,이달재,신준섭,전호장,이정환,성현준,윤대협,안영수,황태산,변덕규,허태환,백정태,남훈,강동준,나대성,한성호">
+    </div>
+
+    <div class="input-group">
+        <label>2. 앞자리 고정 학생 (앞 2줄 내 배치, 쉼표로 구분)</label>
+        <input type="text" id="frontStudentsInput" value="강백호,채소연">
+        <div class="help-text">등록된 학생들은 1~12번 자리에 우선 배치됩니다.</div>
+    </div>
+
+    <div class="input-group">
+        <label>3. 기피 학생 페어 (상하좌우/대각선 인접 금지, 하이픈과 쉼표로 구분)</label>
+        <input type="text" id="avoidPairsInput" value="강백호-서태웅, 윤대협-변덕규">
+        <div class="help-text">예: A-B, C-D (A와 B는 서로 붙지 않도록 배치됩니다)</div>
+    </div>
+
+    <button onclick="generateSeating()">자리 배치 생성하기</button>
+
+    <div class="blackboard">칠 판 (앞)</div>
+    <div id="seatingChart" class="seating-chart"></div>
+</div>
+
+<script>
+// 메인 자리배치 함수
+function generateSeating() {
+    const students = parseInput(document.getElementById('studentsInput').value);
+    const frontStudents = parseInput(document.getElementById('frontStudentsInput').value);
+    const avoidPairs = parseAvoidPairs(document.getElementById('avoidPairsInput').value);
+
+    if (students.length === 0) {
+        alert('학생 명단을 입력해주세요.');
+        return;
+    }
+
+    const totalSeats = Math.ceil(students.length / 6) * 6; // 6열 단위로 총 좌석 수 계산
+    const cols = 6;
+    const rows = totalSeats / cols;
+
+    // 최대 1,000번 재시도하며 조건을 만족하는 무작위 배치 연산
+    let bestLayout = null;
+    let attempts = 0;
+    const maxAttempts = 1000;
+
+    while (attempts < maxAttempts) {
+        attempts++;
+        const layout = tryGenerateLayout(students, frontStudents, avoidPairs, rows, cols);
+        if (layout) {
+            bestLayout = layout;
+            break;
         }
-        return tokens;
     }
 
-    /** 두 벡터 간 코사인 유사도 계산 */
-    _cosineSimilarity(vecA, vecB) {
-        let dotProduct = 0;
-        let normA = 0;
-        let normB = 0;
-
-        for (const key in vecA) {
-            normA += vecA[key] ** 2;
-            if (vecB[key]) {
-                dotProduct += vecA[key] * vecB[key];
-            }
-        }
-        for (const key in vecB) {
-            normB += vecB[key] ** 2;
-        }
-
-        if (normA === 0 || normB === 0) return 0;
-        return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+    if (!bestLayout) {
+        alert('제시된 조건(기피 대상 및 앞자리 고정)이 너무 까다로워 배치를 생성할 수 없습니다. 조건을 완화한 후 다시 시도해주세요.');
+        return;
     }
 
-    /** 1. TF-IDF & Cosine Similarity 기반 학생 간 종합 유사도 계산 */
-    calculateDocSimilarity(studentData, contentCol = 'content', nameCol = 'name') {
-        const docsTokens = studentData.map(student => this._tokenize(student[contentCol]));
-        const numDocs = studentData.length;
-
-        // Document Frequency (DF) 계산
-        const dfMap = {};
-        docsTokens.forEach(tokens => {
-            const uniqueTokens = new Set(tokens);
-            uniqueTokens.forEach(token => {
-                dfMap[token] = (dfMap[token] || 0) + 1;
-            });
-        });
-
-        // TF-IDF 벡터 계산
-        const tfidfVectors = docsTokens.map(tokens => {
-            const tfMap = {};
-            tokens.forEach(token => {
-                tfMap[token] = (tfMap[token] || 0) + 1;
-            });
-
-            const vector = {};
-            const totalTokens = tokens.length;
-            for (const token in tfMap) {
-                const tf = tfMap[token] / totalTokens;
-                const idf = Math.log(numDocs / (dfMap[token] || 1)) + 1;
-                vector[token] = tf * idf;
-            }
-            return vector;
-        });
-
-        // 유사도 행렬 생성
-        const simMatrix = {};
-        studentData.forEach((studentA, i) => {
-            simMatrix[studentA[nameCol]] = {};
-            studentData.forEach((studentB, j) => {
-                const score = this._cosineSimilarity(tfidfVectors[i], tfidfVectors[j]);
-                simMatrix[studentA[nameCol]][studentB[nameCol]] = Number(score.toFixed(3));
-            });
-        });
-
-        return simMatrix;
-    }
-
-    /** 2. 문장 단위 완전/부분 중복 탐지 */
-    detectDuplicateSentences(studentData, contentCol = 'content', nameCol = 'name') {
-        const sentenceMap = new Map();
-
-        studentData.forEach(student => {
-            const studentName = student[nameCol];
-            const sentences = this.splitIntoSentences(student[contentCol]);
-
-            sentences.forEach(sent => {
-                const cleanedSent = this.cleanText(sent);
-                if (!sentenceMap.has(cleanedSent)) {
-                    sentenceMap.set(cleanedSent, new Set());
-                }
-                sentenceMap.get(cleanedSent).add(studentName);
-            });
-        });
-
-        const duplicates = [];
-        sentenceMap.forEach((studentsSet, sent) => {
-            if (studentsSet.size > 1) {
-                const students = Array.from(studentsSet);
-                duplicates.push({
-                    sentence: sent,
-                    student_count: students.length,
-                    students: students
-                });
-            }
-        });
-
-        return duplicates.sort((a, b) => b.student_count - a.student_count);
-    }
-
-    /** 3. 어휘 다변화를 위한 유의어/대체어 제안 */
-    suggestVocabularyDiversity(text) {
-        const suggestions = {};
-        for (const [word, synonyms] of Object.entries(this.synonymDict)) {
-            if (text.includes(word)) {
-                suggestions[word] = synonyms;
-            }
-        }
-        return suggestions;
-    }
-
-    /** 전체 검토 실행 및 종합 리포트 생성 */
-    runFullAudit(studentData, similarityThreshold = 0.5) {
-        const simMatrix = this.calculateDocSimilarity(studentData);
-        const names = studentData.map(s => s.name);
-        const highSimPairs = [];
-
-        for (let i = 0; i < names.length; i++) {
-            for (let j = i + 1; j < names.length; j++) {
-                const score = simMatrix[names[i]][names[j]];
-                if (score >= similarityThreshold) {
-                    highSimPairs.push({
-                        student_A: names[i],
-                        student_B: names[j],
-                        similarity_score: score
-                    });
-                }
-            }
-        }
-
-        const duplicates = this.detectDuplicateSentences(studentData);
-        const vocabSuggestions = {};
-
-        studentData.forEach(student => {
-            const sugg = this.suggestVocabularyDiversity(student.content);
-            if (Object.keys(sugg).length > 0) {
-                vocabSuggestions[student.name] = sugg;
-            }
-        });
-
-        return {
-            similarity_matrix: simMatrix,
-            high_similarity_pairs: highSimPairs,
-            duplicate_sentences: duplicates,
-            vocab_suggestions: vocabSuggestions
-        };
-    }
+    renderChart(bestLayout, frontStudents, avoidPairs);
 }
 
-// ==========================================
-// 실행 예시 (테스트 데이터)
-// ==========================================
-const testStudents = [
-    {
-        name: "김철수",
-        content: "수학 탐구 활동에서 미적분의 실생활 활용 사례를 주제로 발표함. 주도적으로 자료를 조사하고 개념을 명확히 이해함. 분석 능력이 우수함."
-    },
-    {
-        name: "이영희",
-        content: "수학 탐구 활동에서 미적분의 실생활 활용 사례를 주제로 발표함. 팀원들과 협력하여 문제를 해결하였으며 매우 성실함."
-    },
-    {
-        name: "박민수",
-        content: "인공지능 알고리즘의 최적화 원리를 깊이 있게 탐구함. 수학적 개념을 바탕으로 오류를 해결하는 과정에서 우수한 역량을 보임."
+// 1회 배치 시도 알고리즘
+function tryGenerateLayout(students, frontStudents, avoidPairs, rows, cols) {
+    const grid = Array.from({ length: rows }, () => Array(cols).fill(null));
+    
+    // 1. 앞자리 고정 대상과 일반 학생 분리
+    const remainingStudents = students.filter(s => !frontStudents.includes(s));
+    let frontPool = shuffle([...frontStudents]);
+    let normalPool = shuffle([...remainingStudents]);
+
+    // 앞자리(1~2줄, 최대 12석) 좌표 확보 및 셔플
+    const frontSeats = [];
+    for (let r = 0; r < Math.min(2, rows); r++) {
+        for (let c = 0; c < cols; c++) {
+            frontSeats.push({ r, c });
+        }
     }
-];
+    const shuffledFrontSeats = shuffle(frontSeats);
 
-const checker = new StudentRecordChecker();
-const report = checker.runFullAudit(testStudents, 0.5);
-
-console.log("=== [1] 학생 간 종합 유사도 매트릭스 ===");
-console.table(report.similarity_matrix);
-console.log("\n");
-
-console.log("=== [2] 주의 필요 높은 유사도 쌍 (0.5 이상) ===");
-report.high_similarity_pairs.forEach(pair => {
-    console.log(`- ${pair.student_A} <-> ${pair.student_B}: 유사도 ${(pair.similarity_score * 100).toFixed(1)}%`);
-});
-console.log("\n");
-
-console.log("=== [3] 복사-붙여넣기 의혹 문장 탐지 ===");
-report.duplicate_sentences.forEach(dup => {
-    console.log(`- 문장: "${dup.sentence}"`);
-    console.log(`  발견된 학생(${dup.student_count}명): ${dup.students.join(", ")}`);
-});
-console.log("\n");
-
-console.log("=== [4] 어휘 다변화 제안 ===");
-for (const [student, suggs] of Object.entries(report.vocab_suggestions)) {
-    console.log(`[${student}]`);
-    for (const [word, alts] of Object.entries(suggs)) {
-        console.log(`  * '${word}' 대체 추천 -> ${alts.join(", ")}`);
+    // 2. 앞자리 고정 학생 배치
+    for (const student of frontPool) {
+        let placed = false;
+        for (let i = 0; i < shuffledFrontSeats.length; i++) {
+            const { r, c } = shuffledFrontSeats[i];
+            if (!grid[r][c] && isValidPlacement(grid, student, r, c, avoidPairs, rows, cols)) {
+                grid[r][c] = student;
+                shuffledFrontSeats.splice(i, 1);
+                placed = true;
+                break;
+            }
+        }
+        if (!placed) return null; // 배치 실패 시 백트래킹(재시도)
     }
+
+    // 3. 나머지 남은 자리에 일반 학생 배치
+    const remainingSeats = [];
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            if (!grid[r][c]) remainingSeats.push({ r, c });
+        }
+    }
+
+    for (const student of normalPool) {
+        let placed = false;
+        for (let i = 0; i < remainingSeats.length; i++) {
+            const { r, c } = remainingSeats[i];
+            if (isValidPlacement(grid, student, r, c, avoidPairs, rows, cols)) {
+                grid[r][c] = student;
+                remainingSeats.splice(i, 1);
+                placed = true;
+                break;
+            }
+        }
+        if (!placed) return null; // 배치 실패
+    }
+
+    return grid;
 }
+
+// 기피 조건 검증 함수 (상하좌우 및 대각선 8방향 타격 검사)
+function isValidPlacement(grid, student, r, c, avoidPairs, maxR, maxC) {
+    // 8방향 오프셋 (상, 하, 좌, 우, 대각선 4개)
+    const dr = [-1, -1, -1, 0, 0, 1, 1, 1];
+    const dc = [-1, 0, 1, -1, 1, -1, 0, 1];
+
+    for (let i = 0; i < 8; i++) {
+        const nr = r + dr[i];
+        const nc = c + dc[i];
+
+        if (nr >= 0 && nr < maxR && nc >= 0 && nc < maxC) {
+            const neighbor = grid[nr][nc];
+            if (neighbor) {
+                // 검사 대상과 주변 학생이 기피 쌍인지 확인
+                for (const pair of avoidPairs) {
+                    if ((pair[0] === student && pair[1] === neighbor) || 
+                        (pair[1] === student && pair[0] === neighbor)) {
+                        return false; // 기피 학생이 인접해 있으면 배치 불가능
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// 파싱 및 유틸리티 함수들
+function parseInput(str) {
+    return str.split(',').map(s => s.trim()).filter(s => s.length > 0);
+}
+
+function parseAvoidPairs(str) {
+    return str.split(',')
+        .map(p => p.trim().split('-').map(s => s.trim()))
+        .filter(p => p.length === 2);
+}
+
+function shuffle(array) {
+    const arr = [...array];
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}
+
+// 화면 출력 함수
+function renderChart(grid, frontStudents, avoidPairs) {
+    const container = document.getElementById('seatingChart');
+    container.innerHTML = '';
+
+    const avoidFlat = avoidPairs.flat();
+
+    grid.forEach(row => {
+        row.forEach(student => {
+            const div = document.createElement('div');
+            div.className = 'seat';
+
+            if (student) {
+                div.textContent = student;
+                if (frontStudents.includes(student)) {
+                    div.classList.add('fixed'); // 앞자리 고정 표시
+                }
+                if (avoidFlat.includes(student)) {
+                    div.classList.add('avoid'); // 기피 조건 대상자 테두리 강조
+                }
+            } else {
+                div.textContent = '빈 자 리';
+                div.classList.add('empty');
+            }
+            container.appendChild(div);
+        });
+    });
+}
+</script>
+
+</body>
+</html>
