@@ -1,0 +1,228 @@
+class StudentRecordChecker {
+    constructor() {
+        // 생기부 자주 쓰이는 표현 및 유의어/대체어 사전
+        this.synonymDict = {
+            "우수함": ["돋보임", "뛰어남", "역량이 탁월함", "성취도가 높음"],
+            "성실함": ["꾸준함", "자발적임", "주도적인 태도를 보임", "지속적으로 노력함"],
+            "탐구함": ["파고듦", "깊이 있게 분석함", "비판적으로 고찰함", "주제 의식을 확장함"],
+            "적극적으로": ["주도적으로", "능동적으로", "열정적으로", "솔선수범하여"],
+            "이해함": ["습득함", "파악함", "내면화함", "개념을 명확히 정립함"],
+            "발표함": ["소통함", "논리적으로 전달함", "질의응답을 주도함", "지식을 공유함"],
+            "협력함": ["경청하고 배려함", "팀워크를 발휘함", "공동체 의식을 바탕으로 기여함"]
+        };
+    }
+
+    /** 특수문자 및 불필요한 공백 제거 */
+    cleanText(text) {
+        return text.replace(/[^\w\s가-힣.]/g, '').replace(/\s+/g, ' ').trim();
+    }
+
+    /** 문장 단위 분리 (. 기준) */
+    splitIntoSentences(text) {
+        return text
+            .split(/[.\n]/)
+            .map(s => s.trim())
+            .filter(s => s.length > 5);
+    }
+
+    /** N-gram 토큰 생성 (1-gram 및 2-gram) */
+    _tokenize(text) {
+        const words = text.split(/\s+/).filter(w => w.length > 0);
+        const tokens = [...words];
+        
+        for (let i = 0; i < words.length - 1; i++) {
+            tokens.push(`${words[i]} ${words[i + 1]}`);
+        }
+        return tokens;
+    }
+
+    /** 두 벡터 간 코사인 유사도 계산 */
+    _cosineSimilarity(vecA, vecB) {
+        let dotProduct = 0;
+        let normA = 0;
+        let normB = 0;
+
+        for (const key in vecA) {
+            normA += vecA[key] ** 2;
+            if (vecB[key]) {
+                dotProduct += vecA[key] * vecB[key];
+            }
+        }
+        for (const key in vecB) {
+            normB += vecB[key] ** 2;
+        }
+
+        if (normA === 0 || normB === 0) return 0;
+        return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+    }
+
+    /** 1. TF-IDF & Cosine Similarity 기반 학생 간 종합 유사도 계산 */
+    calculateDocSimilarity(studentData, contentCol = 'content', nameCol = 'name') {
+        const docsTokens = studentData.map(student => this._tokenize(student[contentCol]));
+        const numDocs = studentData.length;
+
+        // Document Frequency (DF) 계산
+        const dfMap = {};
+        docsTokens.forEach(tokens => {
+            const uniqueTokens = new Set(tokens);
+            uniqueTokens.forEach(token => {
+                dfMap[token] = (dfMap[token] || 0) + 1;
+            });
+        });
+
+        // TF-IDF 벡터 계산
+        const tfidfVectors = docsTokens.map(tokens => {
+            const tfMap = {};
+            tokens.forEach(token => {
+                tfMap[token] = (tfMap[token] || 0) + 1;
+            });
+
+            const vector = {};
+            const totalTokens = tokens.length;
+            for (const token in tfMap) {
+                const tf = tfMap[token] / totalTokens;
+                const idf = Math.log(numDocs / (dfMap[token] || 1)) + 1;
+                vector[token] = tf * idf;
+            }
+            return vector;
+        });
+
+        // 유사도 행렬 생성
+        const simMatrix = {};
+        studentData.forEach((studentA, i) => {
+            simMatrix[studentA[nameCol]] = {};
+            studentData.forEach((studentB, j) => {
+                const score = this._cosineSimilarity(tfidfVectors[i], tfidfVectors[j]);
+                simMatrix[studentA[nameCol]][studentB[nameCol]] = Number(score.toFixed(3));
+            });
+        });
+
+        return simMatrix;
+    }
+
+    /** 2. 문장 단위 완전/부분 중복 탐지 */
+    detectDuplicateSentences(studentData, contentCol = 'content', nameCol = 'name') {
+        const sentenceMap = new Map();
+
+        studentData.forEach(student => {
+            const studentName = student[nameCol];
+            const sentences = this.splitIntoSentences(student[contentCol]);
+
+            sentences.forEach(sent => {
+                const cleanedSent = this.cleanText(sent);
+                if (!sentenceMap.has(cleanedSent)) {
+                    sentenceMap.set(cleanedSent, new Set());
+                }
+                sentenceMap.get(cleanedSent).add(studentName);
+            });
+        });
+
+        const duplicates = [];
+        sentenceMap.forEach((studentsSet, sent) => {
+            if (studentsSet.size > 1) {
+                const students = Array.from(studentsSet);
+                duplicates.push({
+                    sentence: sent,
+                    student_count: students.length,
+                    students: students
+                });
+            }
+        });
+
+        return duplicates.sort((a, b) => b.student_count - a.student_count);
+    }
+
+    /** 3. 어휘 다변화를 위한 유의어/대체어 제안 */
+    suggestVocabularyDiversity(text) {
+        const suggestions = {};
+        for (const [word, synonyms] of Object.entries(this.synonymDict)) {
+            if (text.includes(word)) {
+                suggestions[word] = synonyms;
+            }
+        }
+        return suggestions;
+    }
+
+    /** 전체 검토 실행 및 종합 리포트 생성 */
+    runFullAudit(studentData, similarityThreshold = 0.5) {
+        const simMatrix = this.calculateDocSimilarity(studentData);
+        const names = studentData.map(s => s.name);
+        const highSimPairs = [];
+
+        for (let i = 0; i < names.length; i++) {
+            for (let j = i + 1; j < names.length; j++) {
+                const score = simMatrix[names[i]][names[j]];
+                if (score >= similarityThreshold) {
+                    highSimPairs.push({
+                        student_A: names[i],
+                        student_B: names[j],
+                        similarity_score: score
+                    });
+                }
+            }
+        }
+
+        const duplicates = this.detectDuplicateSentences(studentData);
+        const vocabSuggestions = {};
+
+        studentData.forEach(student => {
+            const sugg = this.suggestVocabularyDiversity(student.content);
+            if (Object.keys(sugg).length > 0) {
+                vocabSuggestions[student.name] = sugg;
+            }
+        });
+
+        return {
+            similarity_matrix: simMatrix,
+            high_similarity_pairs: highSimPairs,
+            duplicate_sentences: duplicates,
+            vocab_suggestions: vocabSuggestions
+        };
+    }
+}
+
+// ==========================================
+// 실행 예시 (테스트 데이터)
+// ==========================================
+const testStudents = [
+    {
+        name: "김철수",
+        content: "수학 탐구 활동에서 미적분의 실생활 활용 사례를 주제로 발표함. 주도적으로 자료를 조사하고 개념을 명확히 이해함. 분석 능력이 우수함."
+    },
+    {
+        name: "이영희",
+        content: "수학 탐구 활동에서 미적분의 실생활 활용 사례를 주제로 발표함. 팀원들과 협력하여 문제를 해결하였으며 매우 성실함."
+    },
+    {
+        name: "박민수",
+        content: "인공지능 알고리즘의 최적화 원리를 깊이 있게 탐구함. 수학적 개념을 바탕으로 오류를 해결하는 과정에서 우수한 역량을 보임."
+    }
+];
+
+const checker = new StudentRecordChecker();
+const report = checker.runFullAudit(testStudents, 0.5);
+
+console.log("=== [1] 학생 간 종합 유사도 매트릭스 ===");
+console.table(report.similarity_matrix);
+console.log("\n");
+
+console.log("=== [2] 주의 필요 높은 유사도 쌍 (0.5 이상) ===");
+report.high_similarity_pairs.forEach(pair => {
+    console.log(`- ${pair.student_A} <-> ${pair.student_B}: 유사도 ${(pair.similarity_score * 100).toFixed(1)}%`);
+});
+console.log("\n");
+
+console.log("=== [3] 복사-붙여넣기 의혹 문장 탐지 ===");
+report.duplicate_sentences.forEach(dup => {
+    console.log(`- 문장: "${dup.sentence}"`);
+    console.log(`  발견된 학생(${dup.student_count}명): ${dup.students.join(", ")}`);
+});
+console.log("\n");
+
+console.log("=== [4] 어휘 다변화 제안 ===");
+for (const [student, suggs] of Object.entries(report.vocab_suggestions)) {
+    console.log(`[${student}]`);
+    for (const [word, alts] of Object.entries(suggs)) {
+        console.log(`  * '${word}' 대체 추천 -> ${alts.join(", ")}`);
+    }
+}
